@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="only light">
+  <meta name="darkreader-lock">
+  <title>صفحة خاصة</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #fff; color: #0f1b2d; font: 18px/1.7 system-ui, sans-serif; }
+    body { display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <p id="msg"></p>
+  <script type="module">
+    const STORE = 'r705_k'; const TRIES = 'r705_tries';
+    const say = (t) => { document.getElementById('msg').textContent = t; };
+    const bytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+    /** does this key open the site? */
+    async function fits(k) {
+      const raw = bytes(k);
+      const mac = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const name = [...new Uint8Array(await crypto.subtle.sign('HMAC', mac, new TextEncoder().encode('name:index.html')))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
+      return (await fetch(`f/${name}`, { method: 'HEAD', cache: 'no-cache' })).ok;
+    }
+
+    async function start() {
+      let k = /[#&]k=([\w-]{43})/.exec(location.hash)?.[1];
+      let stored = null;
+      try { stored = localStorage.getItem(STORE); } catch { /* storage off */ }
+      if (!(k && await fits(k))) k = stored && await fits(stored) ? stored : null;
+      if (!k) { say('هالصفحة خاصة.'); return; }
+      if (!('serviceWorker' in navigator)) { say('افتح الرابط بمتصفح كروم أو سفاري.'); return; }
+      say('عم تفتح…');
+      try { localStorage.setItem(STORE, k); } catch { /* storage off */ }
+      await (await caches.open('r705-lock')).put('key', new Response(k));
+      await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise((done) => { navigator.serviceWorker.addEventListener('controllerchange', done, { once: true }); setTimeout(done, 3000); });
+      }
+      // only quick repeats count, so a later visit starts again from zero
+      const [count, since] = (sessionStorage.getItem(TRIES) || '0:0').split(':').map(Number);
+      const n = Date.now() - since < 30000 ? count : 0;
+      if (n >= 3) { sessionStorage.removeItem(TRIES); say('ما قدرت تفتح. حدّث الصفحة، أو افتح الرابط بمتصفح كروم أو سفاري.'); return; }
+      sessionStorage.setItem(TRIES, `${n + 1}:${n ? since : Date.now()}`);
+      location.reload();
+    }
+    addEventListener('hashchange', () => location.reload());
+    start().catch(() => say('ما قدرت تفتح. تأكد من الإنترنت وحدّث الصفحة.'));
+  </script>
+</body>
+</html>
